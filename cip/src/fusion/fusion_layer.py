@@ -12,96 +12,102 @@ Signals:
   • p_model       — Embedding model probability (from classifier)
   • consistency   — Rephrase consistency score (Module 3)
   • negation      — Negation contradiction score (Module 4)
+
+None-safety:
+  When a signal is None (module failed / not applicable), its weight is
+  set to 0.0 so it is excluded from the fusion.  The remaining weights
+  are re-normalised to sum to 1.0.
 """
 
 # -------------------------------------------------
 # Base weights (prior/default)
 # -------------------------------------------------
-BASE_ALPHA = 0.50   # embedding
-BASE_BETA  = 0.30  # consistency
-BASE_GAMMA = 0.20   # negation
+BASE_ALPHA = 0.30   # embedding  (reduced — less reliance on semantic model)
+BASE_BETA  = 0.45   # consistency (boosted — strongest hallucination indicator)
+BASE_GAMMA = 0.25   # negation
+
+# -------------------------------------------------
+# Hallucination threshold
+# -------------------------------------------------
+HALLUCINATION_THRESHOLD = 0.50   # risk > 0.50 → Hallucination
 
 
 def _compute_adaptive_weights(
     p_model: float,
-    consistency_score: float,
-    negation_score: float,
+    consistency_score: float | None,
+    negation_score: float | None,
 ) -> tuple[float, float, float]:
     """
     Dynamically adjust weights based on signal confidence.
 
-    Logic:
-    ─────
-    1. Embedding boost:  When model is very confident (far from 0.5),
-       its signal is more trustworthy → increase its weight.
-
-    2. Consistency boost: When consistency is very low (< 0.3), the LLM
-       contradicted itself → strong hallucination indicator → boost weight.
-
-    3. Negation boost: When negation score is high (> 0.6), a clear
-       contradiction was detected → boost weight.
-
-    All weights are normalized to sum to 1.0.
+    If a signal is None (module failed), its weight is zeroed out
+    so it cannot contribute to the final risk score.  The remaining
+    weights are normalised to sum to 1.0.
     """
     alpha = BASE_ALPHA
-    beta = BASE_BETA
-    gamma = BASE_GAMMA
+    beta  = BASE_BETA  if consistency_score is not None else 0.0
+    gamma = BASE_GAMMA if negation_score    is not None else 0.0
 
     # ── Embedding confidence boost ──
-    # Distance from 0.5 = how confident the model is
     model_confidence = abs(p_model - 0.5) * 2  # 0.0 = uncertain, 1.0 = certain
     alpha += 0.15 * model_confidence
 
-    # ── Consistency boost ──
-    # Low consistency = LLM gave different answers to same question
-    if consistency_score < 0.3:
-        beta += 0.20  # strong signal — heavily boost
-    elif consistency_score < 0.5:
-        beta += 0.10  # moderate signal
+    # ── Consistency boost (only when score is available) ──
+    if consistency_score is not None:
+        if consistency_score < 0.3:
+            beta += 0.20  # strong signal — heavily boost
+        elif consistency_score < 0.5:
+            beta += 0.10  # moderate signal
 
-    # ── Negation boost ──
-    # High negation = LLM contradicted itself on negated question
-    if negation_score > 0.6:
-        gamma += 0.20  # strong contradiction detected
-    elif negation_score > 0.4:
-        gamma += 0.10
+    # ── Negation boost (only when score is available) ──
+    if negation_score is not None:
+        if negation_score > 0.6:
+            gamma += 0.20  # strong contradiction detected
+        elif negation_score > 0.4:
+            gamma += 0.10
 
     # ── Normalize so weights sum to 1.0 ──
     total = alpha + beta + gamma
-    alpha /= total
-    beta /= total
-    gamma /= total
+    if total > 0:
+        alpha /= total
+        beta  /= total
+        gamma /= total
+    else:
+        # Fallback: only embedding is always available
+        alpha = 1.0
+        beta  = 0.0
+        gamma = 0.0
 
     return alpha, beta, gamma
 
 
 def fuse_prediction(
     p_model: float,
-    consistency_score: float,
-    negation_score: float,
+    consistency_score: float | None,
+    negation_score: float | None,
 ) -> float:
     """
     Weighted fusion of three signals with adaptive weights.
 
     Returns a float in [0, 1] representing hallucination risk.
     Higher = more likely hallucination.
+
+    None signals are excluded (weight = 0).
     """
 
-    # Safety for None values
-    if consistency_score is None:
-        consistency_score = 0.0
-    if negation_score is None:
-        negation_score = 0.0
-
-    # Compute adaptive weights
+    # Compute adaptive weights (handles None internally)
     alpha, beta, gamma = _compute_adaptive_weights(
         p_model, consistency_score, negation_score
     )
 
+    # Use 0.0 for arithmetic only — weight is already 0 so product is 0
+    _consistency = consistency_score if consistency_score is not None else 0.0
+    _negation    = negation_score    if negation_score    is not None else 0.0
+
     final_score = (
         alpha * p_model
-        + beta * (1 - consistency_score)    # invert: low consistency → high risk
-        + gamma * negation_score
+        + beta * (1 - _consistency)    # invert: low consistency → high risk
+        + gamma * _negation
     )
 
     return float(final_score)
@@ -109,8 +115,8 @@ def fuse_prediction(
 
 def decompose_prediction(
     p_model: float,
-    consistency_score: float,
-    negation_score: float,
+    consistency_score: float | None,
+    negation_score: float | None,
 ) -> dict:
     """
     Direct Decomposition — exact contribution of each signal.
@@ -121,18 +127,16 @@ def decompose_prediction(
       • The adaptive weights used
     """
 
-    if consistency_score is None:
-        consistency_score = 0.0
-    if negation_score is None:
-        negation_score = 0.0
-
     alpha, beta, gamma = _compute_adaptive_weights(
         p_model, consistency_score, negation_score
     )
 
+    _consistency = consistency_score if consistency_score is not None else 0.0
+    _negation    = negation_score    if negation_score    is not None else 0.0
+
     emb_contrib = alpha * p_model
-    con_contrib = beta * (1 - consistency_score)
-    neg_contrib = gamma * negation_score
+    con_contrib = beta * (1 - _consistency)
+    neg_contrib = gamma * _negation
     total = emb_contrib + con_contrib + neg_contrib
 
     # Percentage of total risk attributed to each signal
@@ -161,11 +165,13 @@ def decompose_prediction(
             "weight": round(beta, 3),
             "contribution": round(con_contrib, 4),
             "percentage": round(con_pct, 1),
+            "available": consistency_score is not None,
         },
         "negation": {
             "weight": round(gamma, 3),
             "contribution": round(neg_contrib, 4),
             "percentage": round(neg_pct, 1),
+            "available": negation_score is not None,
         },
         "dominant_signal": dominant,
         "weights_used": {
