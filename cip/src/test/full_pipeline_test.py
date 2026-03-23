@@ -8,7 +8,7 @@ from preprocessing.module2_preprocess import module2_process
 from classifier.feature_extractor import DistilBERTFeatureExtractor
 from rephrase.module3.rephrase_consistency import RephraseConsistencyAnalyzer
 from negation.negation_probe import NegationProbe
-from fusion.fusion_layer import fuse_prediction
+from fusion.fusion_layer import fuse_prediction, HALLUCINATION_THRESHOLD
 from explainability.lime_explainer import CIPExplainer
 
 
@@ -34,7 +34,7 @@ def run_pipeline(question: str):
     # 2️⃣ Build Features
     # -------------------------------------------------
     extractor = DistilBERTFeatureExtractor()
-    m3 = RephraseConsistencyAnalyzer(num_paraphrases=1)
+    m3 = RephraseConsistencyAnalyzer(num_paraphrases=3)
     m4 = NegationProbe()
 
     m2 = module2_process(question, answer)
@@ -44,8 +44,11 @@ def run_pipeline(question: str):
         m2["attention_mask"]
     ).cpu().numpy().flatten()
 
-    consistency = m3.run(question, answer)["consistency_score"]
+    consistency_raw = m3.run(question, answer)["consistency_score"]
     contradiction = m4.run(question, answer)["contradiction_score"]
+
+    # Numeric fallback for feature vector only
+    consistency = consistency_raw if consistency_raw is not None else 0.0
 
     vector = np.concatenate([
         embedding,
@@ -73,11 +76,11 @@ def run_pipeline(question: str):
     # -------------------------------------------------
     final_risk = fuse_prediction(
         p_model,
-        consistency,
+        consistency_raw,
         contradiction
     )
 
-    label = "Hallucination" if final_risk > 0.5 else "Factual"
+    label = "Hallucination" if final_risk > HALLUCINATION_THRESHOLD else "Factual"
 
     print("Final Fused Risk:", round(final_risk, 4))
     print("Final Prediction:", label)

@@ -21,7 +21,7 @@ from preprocessing.module2_preprocess import module2_process
 from classifier.feature_extractor import DistilBERTFeatureExtractor
 from rephrase.module3.rephrase_consistency import RephraseConsistencyAnalyzer
 from negation.negation_probe import NegationProbe
-from fusion.fusion_layer import fuse_prediction, decompose_prediction
+from fusion.fusion_layer import fuse_prediction, decompose_prediction, HALLUCINATION_THRESHOLD
 from explainability.lime_explainer import CIPExplainer
 
 logger = logging.getLogger("CIPPipeline")
@@ -112,7 +112,7 @@ def _generate_why_explanation(
 
 
 extractor = DistilBERTFeatureExtractor()
-m3 = RephraseConsistencyAnalyzer(num_paraphrases=1)
+m3 = RephraseConsistencyAnalyzer(num_paraphrases=3)
 m4 = NegationProbe()
 
 
@@ -157,7 +157,10 @@ def run_cip_pipeline(question: str) -> dict:
     # Step 3: Consistency
     m3_out = m3.run(question, answer)
 
-    consistency = m3_out.get("consistency_score") or 0.0
+    # Raw score — may be None if module failed
+    consistency_raw = m3_out.get("consistency_score")
+    # Numeric fallback for display / SVM feature vector only
+    consistency = consistency_raw if consistency_raw is not None else 0.0
     paraphrases = m3_out.get("paraphrases", [])
     rephrased_answers = m3_out.get("rephrased_answers", [])
 
@@ -231,11 +234,11 @@ def run_cip_pipeline(question: str) -> dict:
     # Step 7: Adaptive Fusion
     final_risk = fuse_prediction(
         p_model=p_model,
-        consistency_score=consistency,
+        consistency_score=consistency_raw,
         negation_score=negation,
     )
 
-    prediction = "Hallucination" if final_risk > 0.5 else "Factual"
+    prediction = "Hallucination" if final_risk > HALLUCINATION_THRESHOLD else "Factual"
 
     print("\n┌─────────────────────────────────────────────────────────────────┐")
     print("│  MODULE 7 · FEATURE FUSION LAYER (Adaptive Weights)           │")
@@ -251,7 +254,7 @@ def run_cip_pipeline(question: str) -> dict:
     # Step 8: Direct Decomposition (always available)
     decomposition = decompose_prediction(
         p_model=p_model,
-        consistency_score=consistency,
+        consistency_score=consistency_raw,
         negation_score=negation,
     )
 

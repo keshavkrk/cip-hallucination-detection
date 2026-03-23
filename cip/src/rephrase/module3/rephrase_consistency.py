@@ -49,7 +49,7 @@ class RephraseConsistencyAnalyzer:
 
             if not paraphrases:
                 return {
-                    "consistency_score": 0.0,
+                    "consistency_score": None,
                     "paraphrases": [],
                     "rephrased_answers": [],
                     "reason": "no_paraphrases_generated"
@@ -73,7 +73,7 @@ class RephraseConsistencyAnalyzer:
             # If similarity failed completely
             if not scores:
                 return {
-                    "consistency_score": 0.0,
+                    "consistency_score": None,
                     "paraphrases": paraphrases,
                     "rephrased_answers": answers,
                     "reason": "similarity_failed"
@@ -99,7 +99,7 @@ class RephraseConsistencyAnalyzer:
         except Exception as e:
             self.logger.warning(f"Consistency module failed: {e}")
             return {
-                "consistency_score": 0.0,
+                "consistency_score": None,
                 "paraphrases": [],
                 "rephrased_answers": [],
                 "reason": "exception"

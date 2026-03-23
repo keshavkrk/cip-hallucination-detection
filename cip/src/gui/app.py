@@ -431,12 +431,7 @@ def render_analysis(result: dict):
             unsafe_allow_html=True,
         )
 
-    # Gauge
-    st.markdown(
-        '<div class="section-header"><span class="dot amber"></span>RISK GAUGE</div>',
-        unsafe_allow_html=True,
-    )
-    render_gauge(result["final_risk"])
+
 
     # Metrics
     st.markdown(
@@ -634,6 +629,13 @@ def render_analysis(result: dict):
         unsafe_allow_html=True,
     )
     with st.expander("🔍  View Full Analysis", expanded=False):
+        # Risk Gauge (moved here from main view)
+        st.markdown(
+            '<div class="section-header" style="margin-top:0.3rem">'
+            '<span class="dot amber"></span>RISK GAUGE</div>',
+            unsafe_allow_html=True,
+        )
+        render_gauge(result["final_risk"])
         # Paraphrases
         st.markdown(
             '<div class="section-header" style="margin-top:0.3rem">'
