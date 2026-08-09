@@ -1,0 +1,40 @@
+[33m96eec49[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmy-feature[m[33m)[m HEAD@{Sat Aug 8 00:04:05 2026}: commit (amend): final
+[33m324816a[m HEAD@{Sat Aug 8 00:03:11 2026}: commit (amend): final
+[33ma2e60ac[m HEAD@{Sat Aug 8 00:02:33 2026}: commit (amend): final
+[33m47a0deb[m HEAD@{Sat Aug 8 00:01:05 2026}: commit: final
+[33m5546768[m HEAD@{Fri Aug 7 23:59:19 2026}: commit: final
+[33mbc34234[m[33m ([m[1;31morigin/my-feature[m[33m)[m HEAD@{Fri Aug 7 23:55:14 2026}: commit (amend): Final version
+[33m6102c8f[m[33m ([m[1;32mmain[m[33m, [m[1;32mbackup-final-version[m[33m)[m HEAD@{Fri Aug 7 23:53:27 2026}: checkout: moving from main to my-feature
+[33m6102c8f[m[33m ([m[1;32mmain[m[33m, [m[1;32mbackup-final-version[m[33m)[m HEAD@{Fri Aug 7 23:53:14 2026}: rebase (abort): returning to refs/heads/main
+[33m4a62b25[m[33m ([m[1;31morigin/main[m[33m)[m HEAD@{Fri Aug 7 23:49:06 2026}: pull --rebase origin main (start): checkout 4a62b258df9355ce72829d4f9bcdbdaf6c29bda4
+[33m6102c8f[m[33m ([m[1;32mmain[m[33m, [m[1;32mbackup-final-version[m[33m)[m HEAD@{Fri Aug 7 23:48:23 2026}: checkout: moving from 5a14a1709280fb01cc7515e34279ec04257f23e5 to main
+[33m5a14a17[m HEAD@{Fri Aug 7 23:47:50 2026}: commit: Describe your changes
+[33md1eb5e4[m HEAD@{Fri Aug 7 20:13:02 2026}: checkout: moving from clean-backup to d1eb5e4b2764388421c37a4d49535bc4ce0f2db0
+[33mb4b27b2[m[33m ([m[1;31morigin/clean-backup[m[33m, [m[1;32mclean-backup[m[33m)[m HEAD@{Fri Aug 7 20:13:02 2026}: reset: moving to HEAD
+[33mb4b27b2[m[33m ([m[1;31morigin/clean-backup[m[33m, [m[1;32mclean-backup[m[33m)[m HEAD@{Mon Mar 23 20:55:30 2026}: commit: Final implementation
+[33md1eb5e4[m HEAD@{Mon Mar 23 20:54:34 2026}: checkout: moving from backup-final-version to clean-backup
+[33m6102c8f[m[33m ([m[1;32mmain[m[33m, [m[1;32mbackup-final-version[m[33m)[m HEAD@{Mon Mar 23 20:51:06 2026}: reset: moving to HEAD
+[33m6102c8f[m[33m ([m[1;32mmain[m[33m, [m[1;32mbackup-final-version[m[33m)[m HEAD@{Mon Mar 23 20:50:44 2026}: checkout: moving from main to backup-final-version
+[33m6102c8f[m[33m ([m[1;32mmain[m[33m, [m[1;32mbackup-final-version[m[33m)[m HEAD@{Mon Mar 23 20:45:02 2026}: commit: Final version
+[33md1eb5e4[m HEAD@{Mon Mar 23 11:06:20 2026}: reset: moving to d1eb5e4b2764388421c37a4d49535bc4ce0f2db0
+[33md1eb5e4[m HEAD@{Mon Mar 23 10:49:28 2026}: reset: moving to d1eb5e4b2764388421c37a4d49535bc4ce0f2db0
+[33me24c459[m HEAD@{Mon Mar 23 10:46:55 2026}: reset: moving to e24c4599b09a17fd4de9125f76b707c6bf1a155c
+[33md1eb5e4[m HEAD@{Mon Mar 23 10:41:45 2026}: reset: moving to d1eb5e4b2764388421c37a4d49535bc4ce0f2db0
+[33md1eb5e4[m HEAD@{Sun Mar 22 17:24:27 2026}: reset: moving to d1eb5e4b2764388421c37a4d49535bc4ce0f2db0
+[33me24c459[m HEAD@{Sun Mar 22 14:43:42 2026}: reset: moving to e24c4599b09a17fd4de9125f76b707c6bf1a155c
+[33m4a62b25[m[33m ([m[1;31morigin/main[m[33m)[m HEAD@{Sun Mar 22 14:42:23 2026}: commit: Error version
+[33me24c459[m HEAD@{Sat Mar 21 21:18:50 2026}: commit: 2nd review suggestion changes
+[33md1eb5e4[m HEAD@{Fri Mar 20 14:01:41 2026}: reset: moving to HEAD
+[33md1eb5e4[m HEAD@{Thu Mar 19 22:51:01 2026}: reset: moving to HEAD
+[33md1eb5e4[m HEAD@{Sun Mar 1 23:46:42 2026}: commit: Demo version
+[33mf6b1ccb[m HEAD@{Sun Mar 1 20:37:04 2026}: commit: Demo pre-version
+[33m85f2c11[m HEAD@{Sun Mar 1 15:54:41 2026}: commit: Full version
+[33m646ebd5[m HEAD@{Sun Mar 1 15:21:19 2026}: commit: 100% imple-improved
+[33m3744bdc[m HEAD@{Sun Mar 1 14:54:14 2026}: commit: 100% implementation
+[33mc8fe824[m HEAD@{Fri Feb 27 03:32:53 2026}: commit: 90% implemented no gui
+[33m7aed5ba[m HEAD@{Wed Feb 18 18:43:34 2026}: commit: SVM for model
+[33m88e9eb5[m HEAD@{Tue Feb 17 00:47:01 2026}: filter-branch: rewrite
+[33m8ed5882[m HEAD@{Tue Feb 17 00:47:01 2026}: commit (amend): Implemented semantic hallucination detector with DistilBERT + Logistic Regression (AUC ~0.74)
+[33m330d6fb[m HEAD@{Tue Feb 17 00:42:58 2026}: commit: Implemented semantic hallucination detector with DistilBERT + Logistic Regression (AUC ~0.74)
+[33m387f79b[m HEAD@{Fri Jan 23 23:58:28 2026}: commit: 30% with ext api & mod 3,4 upgrade
+[33m1e16729[m HEAD@{Thu Jan 22 21:25:01 2026}: commit (initial): 30% implementation

@@ -22,9 +22,9 @@ None-safety:
 # -------------------------------------------------
 # Base weights (prior/default)
 # -------------------------------------------------
-BASE_ALPHA = 0.30   # embedding  (reduced — less reliance on semantic model)
-BASE_BETA  = 0.45   # consistency (boosted — strongest hallucination indicator)
-BASE_GAMMA = 0.25   # negation
+BASE_ALPHA = 0.20   # embedding  (reduced — less reliance on semantic model)
+BASE_BETA  = 0.60   # consistency (boosted — strongest hallucination indicator)
+BASE_GAMMA = 0.20   # negation
 
 # -------------------------------------------------
 # Hallucination threshold

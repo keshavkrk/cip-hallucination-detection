@@ -12,7 +12,6 @@ sys.path.append(PROJECT_ROOT)
 # Imports
 # -------------------------------------------------
 
-import logging
 import numpy as np
 import joblib
 
@@ -21,16 +20,11 @@ from preprocessing.module2_preprocess import module2_process
 from classifier.feature_extractor import DistilBERTFeatureExtractor
 from rephrase.module3.rephrase_consistency import RephraseConsistencyAnalyzer
 from negation.negation_probe import NegationProbe
-from fusion.fusion_layer import fuse_prediction, decompose_prediction, HALLUCINATION_THRESHOLD
-from explainability.lime_explainer import CIPExplainer
-
-logger = logging.getLogger("CIPPipeline")
+from fusion.fusion_layer import fuse_prediction
 
 DATA_DIR = os.path.join(os.path.dirname(PROJECT_ROOT), "data", "processed")
 MODEL_PATH = os.path.join(DATA_DIR, "hallucination_model.pkl")
-BACKGROUND_PATH = os.path.join(DATA_DIR, "X.npy")
 _model = None
-_explainer = None
 
 
 def _get_model():
@@ -44,76 +38,35 @@ def _get_model():
     return None
 
 
-def _get_explainer():
-    """Lazy-load LIME explainer; returns None if model/data missing."""
-    global _explainer
-    if _explainer is not None:
-        return _explainer
-    if os.path.isfile(MODEL_PATH) and os.path.isfile(BACKGROUND_PATH):
-        try:
-            X_bg = np.load(BACKGROUND_PATH)
-            _explainer = CIPExplainer(MODEL_PATH, X_bg)
-            return _explainer
-        except Exception as e:
-            logger.warning(f"Could not load LIME explainer: {e}")
-    return None
-
-
-def _generate_why_explanation(
-    prediction: str,
-    consistency: float,
-    negation: float,
-    decomposition: dict,
-) -> str:
-    """
-    Generate a natural-language explanation of WHY the system made
-    its prediction, using the LLM itself for readable output.
-    Falls back to a template-based explanation if the LLM call fails.
-    """
-
-    dominant = decomposition["dominant_signal"]
-    emb_pct = decomposition["embedding"]["percentage"]
-    con_pct = decomposition["consistency"]["percentage"]
-    neg_pct = decomposition["negation"]["percentage"]
-
-    prompt = (
-        f"You are an AI explainability assistant. Explain in 2-3 concise sentences "
-        f"why a hallucination detection system classified an LLM response as "
-        f'"{prediction}". Use these facts:\n\n'
-        f"- Dominant signal: {dominant} ({max(emb_pct, con_pct, neg_pct):.0f}% of decision)\n"
-        f"- Embedding model confidence contributed {emb_pct:.0f}%\n"
-        f"- Rephrase consistency score: {consistency:.2f} (contributed {con_pct:.0f}%)\n"
-        f"- Negation contradiction score: {negation:.2f} (contributed {neg_pct:.0f}%)\n\n"
-        f"Be concise. Explain what each signal means in plain English. "
-        f"Do NOT use bullet points. Write in third person."
-    )
-
-    try:
-        return llm_answer(prompt)
-    except Exception as e:
-        logger.warning(f"LLM explanation failed: {e}")
-        # Template fallback
-        if prediction == "Hallucination":
-            return (
-                f"The system flagged this response as a potential hallucination. "
-                f"The {dominant.lower()} signal was the strongest contributor "
-                f"({max(emb_pct, con_pct, neg_pct):.0f}% of the decision). "
-                f"The rephrase consistency score was {consistency:.2f} and the "
-                f"negation contradiction score was {negation:.2f}."
-            )
-        else:
-            return (
-                f"The system determined this response is likely factual. "
-                f"The {dominant.lower()} signal was the dominant factor "
-                f"({max(emb_pct, con_pct, neg_pct):.0f}% of the decision). "
-                f"The response was consistent across rephrasings ({consistency:.2f}) "
-                f"and showed low contradiction ({negation:.2f})."
-            )
-
-
 extractor = DistilBERTFeatureExtractor()
 m3 = RephraseConsistencyAnalyzer(num_paraphrases=3)
 m4 = NegationProbe()
+
+
+def _build_classifier_input(
+    model,
+    embedding: np.ndarray,
+    consistency: float,
+    negation: float,
+) -> np.ndarray:
+    """Build a classifier input vector that matches the loaded model."""
+
+    expected_features = getattr(model, "n_features_in_", embedding.shape[0])
+
+    if expected_features == embedding.shape[0]:
+        return embedding.reshape(1, -1)
+
+    if expected_features == embedding.shape[0] + 2:
+        print("│  ⚠️  Legacy 770-d model detected; using compatibility input     │")
+        return np.concatenate([
+            embedding,
+            np.array([consistency]),
+            np.array([negation])
+        ]).reshape(1, -1)
+
+    raise ValueError(
+        f"Loaded model expects {expected_features} features, but the pipeline can provide 768 or 770."
+    )
 
 
 def run_cip_pipeline(question: str) -> dict:
@@ -128,7 +81,7 @@ def run_cip_pipeline(question: str) -> dict:
     answer = llm_answer(question)
 
     print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  MODULE 2 · TEXT PREPROCESSING                                │")
+    print("│  TEXT PREPROCESSING                                           │")
     print("├─────────────────────────────────────────────────────────────────┤")
     print(f"│  Question (clean) : {question[:55]}")
     print(f"│  LLM Answer       : {answer[:55]}{'…' if len(answer) > 55 else ''}")
@@ -147,25 +100,25 @@ def run_cip_pipeline(question: str) -> dict:
     print("└─────────────────────────────────────────────────────────────────┘")
 
     print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  MODULE 5 · TRANSFORMER FEATURE EXTRACTION (DistilBERT)       │")
+    print("│  TRANSFORMER FEATURE EXTRACTION (DistilBERT)                  │")
     print("├─────────────────────────────────────────────────────────────────┤")
     print(f"│  Embedding shape   : ({len(embedding)},)")
     print(f"│  Embedding [0:5]   : {[round(float(x), 4) for x in embedding[:5]]}")
     print(f"│  Embedding norm    : {float(np.linalg.norm(embedding)):.4f}")
     print("└─────────────────────────────────────────────────────────────────┘")
 
-    # Step 3: Consistency
+    # Step 3: Load model before building the classifier input
+    model = _get_model()
+
+    # Step 4: Consistency
     m3_out = m3.run(question, answer)
 
-    # Raw score — may be None if module failed
-    consistency_raw = m3_out.get("consistency_score")
-    # Numeric fallback for display / SVM feature vector only
-    consistency = consistency_raw if consistency_raw is not None else 0.0
+    consistency = m3_out.get("consistency_score") or 0.0
     paraphrases = m3_out.get("paraphrases", [])
     rephrased_answers = m3_out.get("rephrased_answers", [])
 
     print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  MODULE 3 · REPHRASE CONSISTENCY ANALYZER                     │")
+    print("│  REPHRASE CONSISTENCY ANALYZER                                │")
     print("├─────────────────────────────────────────────────────────────────┤")
     print(f"│  Consistency Score : {consistency:.4f}")
     print(f"│  Paraphrases ({len(paraphrases)})  :")
@@ -178,18 +131,19 @@ def run_cip_pipeline(question: str) -> dict:
         print(f"│  Reason            : {m3_out['reason']}")
     print("└─────────────────────────────────────────────────────────────────┘")
 
-    # Step 4: Negation
+    # Step 5: Negation
     m4_out = m4.run(question, answer)
 
-    negation = m4_out.get("contradiction_score", 0.0)
+    negation = m4_out.get("negation_score", m4_out.get("contradiction_score", 0.0))
     negated_question = m4_out.get("negated_question")
     negated_answer = m4_out.get("negated_answer")
 
     print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  MODULE 4 · NEGATION PROBE                                    │")
+    print("│  NEGATION PROBE                                               │")
     print("├─────────────────────────────────────────────────────────────────┤")
     print(f"│  Contradiction Flag  : {m4_out.get('antonym_contradiction_flag', 0)}")
-    print(f"│  Contradiction Score : {negation:.4f}")
+    print(f"│  Contradiction Score : {m4_out.get('contradiction_score', 0.0):.4f}")
+    print(f"│  Negation Risk       : {negation:.4f}")
     if negated_question:
         print(f"│  Negated Question    : {negated_question[:55]}{'…' if len(negated_question) > 55 else ''}")
     if negated_answer:
@@ -198,115 +152,44 @@ def run_cip_pipeline(question: str) -> dict:
         print(f"│  Reason              : {m4_out['reason']}")
     print("└─────────────────────────────────────────────────────────────────┘")
 
-    # Step 5: Feature vector
-    vector = np.concatenate([
-        embedding,
-        np.array([consistency]),
-        np.array([negation])
-    ]).reshape(1, -1)
+    # Step 6: Feature vector for the classifier
+    vector = _build_classifier_input(
+        model=model,
+        embedding=embedding,
+        consistency=consistency,
+        negation=negation,
+    )
 
     vector = np.nan_to_num(vector)
 
-    print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  FEATURE VECTOR CONSTRUCTION                                  │")
-    print("├─────────────────────────────────────────────────────────────────┤")
-    print(f"│  Vector shape       : {vector.shape}")
-    print(f"│  [0..767] embedding : DistilBERT CLS ({len(embedding)} dims)")
-    print(f"│  [768] consistency  : {consistency:.4f}")
-    print(f"│  [769] negation     : {negation:.4f}")
-    print("└─────────────────────────────────────────────────────────────────┘")
-
-    # Step 6: Model probability
-    model = _get_model()
+    # Step 7: Model probability
     if model is not None:
         p_model = model.predict_proba(vector)[0, 1]
     else:
         p_model = 0.3  # lean factual when model not available (innocent until proven guilty)
 
     print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  MODULE 6 · HALLUCINATION CLASSIFIER (Calibrated SVM)         │")
+    print("│  HALLUCINATION CLASSIFIER (Calibrated SVM)                    │")
     print("├─────────────────────────────────────────────────────────────────┤")
     print(f"│  Model loaded       : {'✅ Yes' if model is not None else '❌ No (using default p=0.3)'}")
     print(f"│  P(hallucination)   : {p_model:.4f}")
     print(f"│  P(factual)         : {1 - p_model:.4f}")
     print("└─────────────────────────────────────────────────────────────────┘")
 
-    # Step 7: Adaptive Fusion
+    # Step 8: Adaptive Fusion
     final_risk = fuse_prediction(
         p_model=p_model,
-        consistency_score=consistency_raw,
+        consistency_score=consistency,
         negation_score=negation,
     )
 
-    prediction = "Hallucination" if final_risk > HALLUCINATION_THRESHOLD else "Factual"
+    prediction = "Hallucination" if final_risk > 0.5 else "Factual"
 
     print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  MODULE 7 · FEATURE FUSION LAYER (Adaptive Weights)           │")
+    print("│  FEATURE FUSION LAYER                                         │")
     print("├─────────────────────────────────────────────────────────────────┤")
-    print(f"│  Inputs:")
-    print(f"│    p_model (embedding)     : {p_model:.4f}")
-    print(f"│    consistency_score       : {consistency:.4f}")
-    print(f"│    negation_score          : {negation:.4f}")
     print(f"│  Final Fused Risk          : {final_risk:.4f}")
     print(f"│  Prediction                : {'🔴 ' + prediction if prediction == 'Hallucination' else '🟢 ' + prediction}")
-    print("└─────────────────────────────────────────────────────────────────┘")
-
-    # Step 8: Direct Decomposition (always available)
-    decomposition = decompose_prediction(
-        p_model=p_model,
-        consistency_score=consistency_raw,
-        negation_score=negation,
-    )
-
-    print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  MODULE 8 · CONFIDENCE CALIBRATION (Direct Decomposition)     │")
-    print("├─────────────────────────────────────────────────────────────────┤")
-    emb_d = decomposition["embedding"]
-    con_d = decomposition["consistency"]
-    neg_d = decomposition["negation"]
-    print(f"│  Embedding   → weight: {emb_d['weight']:.3f}  contrib: {emb_d['contribution']:.4f}  ({emb_d['percentage']:.1f}%)")
-    print(f"│  Consistency → weight: {con_d['weight']:.3f}  contrib: {con_d['contribution']:.4f}  ({con_d['percentage']:.1f}%)")
-    print(f"│  Negation    → weight: {neg_d['weight']:.3f}  contrib: {neg_d['contribution']:.4f}  ({neg_d['percentage']:.1f}%)")
-    print(f"│  Dominant Signal     : ⭐ {decomposition['dominant_signal']}")
-    print(f"│  Adaptive Weights    : α={decomposition['weights_used']['alpha']:.3f}  β={decomposition['weights_used']['beta']:.3f}  γ={decomposition['weights_used']['gamma']:.3f}")
-    print("└─────────────────────────────────────────────────────────────────┘")
-
-    # Step 9: LIME Explainability (when model exists)
-    lime_explanation = None
-    explainer = _get_explainer()
-    if explainer is not None:
-        try:
-            lime_explanation = explainer.explain_instance(vector.flatten())
-        except Exception as e:
-            logger.warning(f"LIME explanation failed: {e}")
-
-    print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  MODULE 9 · EXPLAINABILITY (LIME)                             │")
-    print("├─────────────────────────────────────────────────────────────────┤")
-    if lime_explanation:
-        print(f"│  Embedding Signal    : {lime_explanation['embedding_signal']:+.4f}")
-        print(f"│  Consistency Signal  : {lime_explanation['consistency_signal']:+.4f}")
-        print(f"│  Negation Signal     : {lime_explanation['negation_signal']:+.4f}")
-        print(f"│  Dominant Signal     : ⭐ {lime_explanation['dominant_signal']}")
-    else:
-        print("│  ⚠️  LIME unavailable (model or background data not found)")
-    print("└─────────────────────────────────────────────────────────────────┘")
-
-    # Step 10: Natural Language Explanation
-    why_explanation = _generate_why_explanation(
-        prediction=prediction,
-        consistency=consistency,
-        negation=negation,
-        decomposition=decomposition,
-    )
-
-    print("\n┌─────────────────────────────────────────────────────────────────┐")
-    print("│  MODULE 10 · NATURAL LANGUAGE EXPLANATION                     │")
-    print("├─────────────────────────────────────────────────────────────────┤")
-    # Word-wrap the explanation to fit the box
-    _why_lines = [why_explanation[i:i+60] for i in range(0, len(why_explanation), 60)]
-    for line in _why_lines:
-        print(f"│  {line}")
     print("└─────────────────────────────────────────────────────────────────┘")
 
     print("\n" + "=" * 70)
@@ -325,7 +208,4 @@ def run_cip_pipeline(question: str) -> dict:
         "negated_question": negated_question,
         "negated_answer": negated_answer,
         "model_loaded": model is not None,
-        "decomposition": decomposition,
-        "explanation": lime_explanation,
-        "why_explanation": why_explanation,
     }
